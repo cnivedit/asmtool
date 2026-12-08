@@ -71,6 +71,11 @@ typedef struct {
 
 This enables the core application to interact with any ISA implementation through a common interface.
 
+The current ARMv7-M plugin decodes an instruction to its instruction-class name.
+For now, encoding accepts a class name such as `DP_SHIFTED_REG` and returns a
+canonical instruction word matching that class; operand-level assembly parsing
+and encoding are not implemented yet.
+
 ## Building
 
 Build the executable and plugins:
@@ -87,11 +92,33 @@ make clean
 
 ## Running
 
-Run the application with a plugin:
+Encode instruction-class names from a text file:
 
 ```bash
-./build/asmtool ./build/plugins/armv7m.so
+./build/asmtool ./build/plugins/armv7m.so encode classes.txt encoded.txt
 ```
+
+`classes.txt` contains one class name per line, for example `DP_SHIFTED_REG`.
+The output contains one hexadecimal instruction word per line.
+
+Decode hexadecimal words from a text file:
+
+```bash
+./build/asmtool ./build/plugins/armv7m.so decode encoded.txt decoded.txt
+```
+
+`encoded.txt` contains one hexadecimal word per line (with or without a `0x`
+prefix). The output contains one instruction-class name per line. Blank lines
+in either input file are ignored.
+
+Run the bundled encode/decode example:
+
+```bash
+make run
+```
+
+It reads [examples/classes.txt](./examples/classes.txt) and writes
+`build/encoded.txt` and `build/decoded.txt`.
 
 ## Learning Objectives
 
