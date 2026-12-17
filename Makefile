@@ -20,7 +20,7 @@ EXAMPLE_PLUGIN_OUT = $(BUILD_DIR)/plugins/example32.so
 
 TARGET = $(BUILD_DIR)/asmtool
 
-.PHONY: all clean run
+.PHONY: all clean run test sanitize
 
 all: $(TARGET) $(PLUGIN_OUT) $(EXAMPLE_PLUGIN_OUT)
 
@@ -48,6 +48,15 @@ $(EXAMPLE_PLUGIN_OUT): $(EXAMPLE_PLUGIN_SRC) src/instruction_definition.c includ
 run: all
 	./$(TARGET) ./$(PLUGIN_OUT) encode examples/armv7m.s $(BUILD_DIR)/armv7m.bin
 	./$(TARGET) ./$(PLUGIN_OUT) decode $(BUILD_DIR)/armv7m.bin $(BUILD_DIR)/armv7m.dis.s
+
+test: all
+	./$(TARGET) --help
+	./$(TARGET) --version
+	./$(TARGET) --list-plugins $(BUILD_DIR)/plugins
+
+sanitize: CFLAGS += -fsanitize=address,undefined -fno-omit-frame-pointer
+sanitize: LDFLAGS += -fsanitize=address,undefined
+sanitize: clean all
 
 clean:
 	$(RM_BUILD)
