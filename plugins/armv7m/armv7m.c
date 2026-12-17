@@ -1,101 +1,64 @@
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
+#include "instruction_definition.h"
+#include "plugin.h"
+
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "instruction.h"
-#include "plugin.h"
-#include "utils.h"
-
-typedef struct {
-    InstructionClass instruction_class;
-    const char *name;
-} InstructionClassName;
-
-static const InstructionClassName instruction_class_names[] = {
-    {INSTR_CLASS_LDM_STM, "LDM_STM"},
-    {INSTR_CLASS_LOAD_STORE_DUAL_EXCLUSIVE, "LOAD_STORE_DUAL_EXCLUSIVE"},
-    {INSTR_CLASS_TABLE_BRANCH, "TABLE_BRANCH"},
-    {INSTR_CLASS_DP_SHIFTED_REG, "DP_SHIFTED_REG"},
-    {INSTR_CLASS_COPROCESSOR, "COPROCESSOR"},
-    {INSTR_CLASS_DP_MODIFIED_IMM, "DP_MODIFIED_IMM"},
-    {INSTR_CLASS_DP_PLAIN_BINARY_IMM, "DP_PLAIN_BINARY_IMM"},
-    {INSTR_CLASS_BRANCH_MISC_CTRL, "BRANCH_MISC_CTRL"},
-    {INSTR_CLASS_STORE_SINGLE, "STORE_SINGLE"},
-    {INSTR_CLASS_LOAD_BYTE, "LOAD_BYTE"},
-    {INSTR_CLASS_LOAD_HALFWORD, "LOAD_HALFWORD"},
-    {INSTR_CLASS_LOAD_WORD, "LOAD_WORD"},
-    {INSTR_CLASS_UNDEFINED, "UNDEFINED"},
-    {INSTR_CLASS_DP_REGISTER, "DP_REGISTER"},
-    {INSTR_CLASS_MULTIPLY, "MULTIPLY"},
-    {INSTR_CLASS_LONG_MULTIPLY, "LONG_MULTIPLY"}
-};
-
-static int decode(uint32_t raw_instruction, char *output)
+static const char *definition_path(void)
 {
-    if (output == NULL) {
-        return -1;
-    }
-
-    InstructionClass instruction_class =
-        get_instruction_class(raw_instruction);
-
-    for (size_t i = 0; i < ARRAY_SIZE(instruction_class_names); i++) {
-        if (instruction_class_names[i].instruction_class == instruction_class) {
-            strcpy(output, instruction_class_names[i].name);
-            return 0;
-        }
-    }
-
-    strcpy(output, "UNDEFINED");
-    return 0;
+    const char *path = getenv("ARMV7M_DEFINITION");
+    return path != NULL && *path != '\0'
+        ? path
+        : "plugins/armv7m/armv7m.def";
 }
 
-static int encode(const char *assembly, uint32_t *raw_instruction)
+static int encode(FILE *input, FILE *output)
 {
-    if (assembly == NULL || raw_instruction == NULL) {
+    ISADefinition definition;
+    if (isa_load_definition(definition_path(), &definition) != 0) {
+        fprintf(stderr, "Could not load ARMv7-M instruction definition\n");
         return -1;
     }
 
-    InstructionClass requested_class = INSTR_CLASS_UNDEFINED;
-    bool class_found = false;
-
-    for (size_t i = 0; i < ARRAY_SIZE(instruction_class_names); i++) {
-        if (strcmp(assembly, instruction_class_names[i].name) == 0) {
-            requested_class = instruction_class_names[i].instruction_class;
-            class_found = true;
-            break;
-        }
+    int result = isa_encode(&definition, input, output);
+    if (result == -2) {
+        fprintf(stderr, "Instruction is not defined in armv7m.def\n");
+    } else if (result == -1) {
+        fprintf(stderr, "Could not encode ARMv7-M instruction\n");
     }
+    return result;
+}
 
-    if (!class_found || requested_class == INSTR_CLASS_UNDEFINED) {
+static int decode(FILE *input, FILE *output)
+{
+    ISADefinition definition;
+    if (isa_load_definition(definition_path(), &definition) != 0) {
+        fprintf(stderr, "Could not load ARMv7-M instruction definition\n");
         return -1;
     }
 
-    for (size_t i = 0; i < ARRAY_SIZE(instruction_class_patterns); i++) {
-        const InstructionClassPattern *pattern = &instruction_class_patterns[i];
-        if (pattern->instruction_class != requested_class) {
-            continue;
-        }
-
-        uint32_t encoded =
-            ((pattern->op1.value & pattern->op1.mask) << OP1_SHIFT) |
-            ((pattern->op2.value & pattern->op2.mask) << OP2_SHIFT) |
-            ((pattern->op.value & pattern->op.mask) << OP_SHIFT);
-
-        if (get_instruction_class(encoded) != requested_class) {
-            return -1;
-        }
-
-        *raw_instruction = encoded;
-        return 0;
+    int result = isa_decode(&definition, input, output);
+    if (result == -2) {
+        fprintf(stderr, "Instruction encoding is not defined in armv7m.def\n");
+    } else if (result == -1) {
+        fprintf(stderr, "Could not decode ARMv7-M instruction\n");
     }
-
-    return -1;
+    return result;
 }
 
 static ISAPlugin plugin = {
-    .name = "ARMv7-M",
+    .info = {
+        .abi_version = ASMTOOL_PLUGIN_ABI_VERSION,
+        .name = "armv7m",
+        .architecture = "ARMv7-M Cortex-M3",
+        .description = "Dependency-free declarative Thumb prototype",
+        .assembly_syntax = "asmtool instruction definition syntax",
+        .binary_format = "raw little-endian Thumb bytes",
+        .endianness = "little",
+        .address_bits = 32,
+        .instruction_alignment = 2
+    },
     .decode = decode,
     .encode = encode
 };
