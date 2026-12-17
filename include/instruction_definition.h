@@ -14,7 +14,9 @@ typedef enum {
     ISA_FIELD_REGISTER,
     ISA_FIELD_IMMEDIATE,
     ISA_FIELD_PC_RELATIVE,
-    ISA_FIELD_SUBFIELD
+    ISA_FIELD_SUBFIELD,
+    ISA_FIELD_SIGNED_IMMEDIATE,
+    ISA_FIELD_SCALED_IMMEDIATE
 } ISAFieldKind;
 
 typedef struct {
@@ -23,6 +25,8 @@ typedef struct {
     unsigned low;
     ISAFieldKind kind;
     uint32_t fixed_value;
+    int32_t scale;
+    int32_t bias;
     unsigned sub_high[3];
     unsigned sub_low[3];
     unsigned sub_count;
@@ -40,11 +44,19 @@ typedef struct {
     unsigned field_count;
 } ISAInstruction;
 
+#define ISA_MAX_REGISTERS 64
+typedef struct {
+    char name[ISA_MAX_NAME];
+    uint32_t index;
+} ISARegister;
+
 typedef struct {
     char name[ISA_MAX_NAME];
     char endianness[16];
     uint32_t address_bits;
     uint32_t instruction_alignment;
+    ISARegister registers[ISA_MAX_REGISTERS];
+    unsigned register_count;
     ISAInstruction instructions[ISA_MAX_INSTRUCTIONS];
     unsigned instruction_count;
 } ISADefinition;

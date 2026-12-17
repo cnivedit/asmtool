@@ -2,19 +2,11 @@ CC = gcc
 
 CFLAGS = -Wall -Wextra -Wpedantic -g -Iinclude -Iplugins/armv7m
 DEFINITION_OBJ = $(BUILD_DIR)/instruction_definition.o
-ifeq ($(OS),Windows_NT)
-LDFLAGS =
-MKDIR_BUILD = if not exist "$(BUILD_DIR)" mkdir "$(BUILD_DIR)"
-MKDIR_PLUGIN = if not exist "$(BUILD_DIR)\plugins" mkdir "$(BUILD_DIR)\plugins"
-RM_BUILD = if exist "$(BUILD_DIR)" rmdir /s /q "$(BUILD_DIR)"
-COPY_MANIFEST = copy /y "plugins\armv7m\armv7m.plugin" "$(BUILD_DIR)\plugins\armv7m.plugin" >nul
-else
 LDFLAGS = -ldl
 MKDIR_BUILD = mkdir -p $(BUILD_DIR)
 MKDIR_PLUGIN = mkdir -p $(BUILD_DIR)/plugins
 RM_BUILD = rm -rf $(BUILD_DIR)
 COPY_MANIFEST = cp plugins/armv7m/armv7m.plugin $(BUILD_DIR)/plugins/armv7m.plugin
-endif
 
 BUILD_DIR = build
 

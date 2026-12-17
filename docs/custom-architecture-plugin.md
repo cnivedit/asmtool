@@ -114,6 +114,11 @@ endianness=little
 address_bits=32
 instruction_alignment=4
 
+[register r0]
+index=0
+[register r1]
+index=1
+
 [instruction add]
 mnemonic=add
 class=ALU_REG
@@ -199,6 +204,8 @@ Supported prototype kinds are:
 | `fixed` | Uses the fixed match encoding |
 | `register` | Parses or emits `r0` through `r12`, `sp`, `lr`, and `pc` |
 | `immediate` | Parses or emits an unsigned numeric immediate |
+| `signed_immediate` | Parses or emits a signed immediate |
+| `scaled_immediate=N` | Parses multiples of `N` and emits the scaled value |
 | `pc_relative` | Reserved; not fully implemented by the prototype engine |
 | `subfield` | Reserved; not fully implemented by the prototype engine |
 
@@ -324,9 +331,8 @@ The core executable itself does not need architecture flags or architecture
 libraries. `armv7m.so` and `example32.so` each contain their own metadata and
 definition handling.
 
-Cross-platform build note: the repository currently uses POSIX dynamic loading
-for discovery and shared-library loading. Windows support requires replacing
-`dlopen`/`dlsym` integration while retaining the same `ISAPlugin` ABI.
+Platform requirement: the repository uses POSIX dynamic loading through
+`dlopen`/`dlsym` and produces `.so` plugins.
 
 ## 8. Run the Plugin
 

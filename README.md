@@ -185,9 +185,11 @@ Disassemble a raw binary to assembly text:
 ```
 
 The prototype source format is line-oriented: one declared instruction per line,
-with operands separated by commas. Labels, directives, relocations, and
-variable-length instructions are not yet implemented by the shared engine.
-Disassembly begins at address zero and emits one instruction per line.
+with operands separated by commas. It supports declarative register files,
+simple local labels, basic PC-relative branches, and signed/scaled immediate
+field kinds. Directives, relocations, and many variable-width instructions are
+not fully supported. Disassembly begins at address zero and emits one
+instruction per line.
 
 Run the bundled assembly/disassembly example:
 

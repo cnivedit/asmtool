@@ -3,6 +3,39 @@ endianness=little
 address_bits=32
 instruction_alignment=2
 
+[register r0]
+index=0
+[register r1]
+index=1
+[register r2]
+index=2
+[register r3]
+index=3
+[register r4]
+index=4
+[register r5]
+index=5
+[register r6]
+index=6
+[register r7]
+index=7
+[register r8]
+index=8
+[register r9]
+index=9
+[register r10]
+index=10
+[register r11]
+index=11
+[register r12]
+index=12
+[register sp]
+index=13
+[register lr]
+index=14
+[register pc]
+index=15
+
 [instruction movs]
 mnemonic=movs
 class=DP_PLAIN_BINARY_IMM

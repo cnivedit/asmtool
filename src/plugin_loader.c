@@ -2,12 +2,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <dlfcn.h>
 #include <dirent.h>
-#endif
 
 #include "plugin_loader.h"
 
@@ -104,17 +100,7 @@ static void manifest_library_path(const char *manifest_path,
                                   size_t output_size)
 {
     const char *slash = strrchr(manifest_path, '/');
-#ifdef _WIN32
-    const char *backslash = strrchr(manifest_path, '\\');
-    if (backslash != NULL && (slash == NULL || backslash > slash)) {
-        slash = backslash;
-    }
-#endif
-    if (slash == NULL || strchr(library, '/') != NULL
-#ifdef _WIN32
-        || strchr(library, '\\') != NULL
-#endif
-    ) {
+    if (slash == NULL || strchr(library, '/') != NULL) {
         snprintf(output, output_size, "%s", library);
     } else {
         size_t directory_length = (size_t)(slash - manifest_path);
@@ -123,55 +109,10 @@ static void manifest_library_path(const char *manifest_path,
     }
 }
 
-#ifdef _WIN32
-static HMODULE plugin_handle = NULL;
-#else
 static void *plugin_handle = NULL;
-#endif
 
 ISAPlugin *load_plugin(const char *path)
 {
-#ifdef _WIN32
-    plugin_handle = LoadLibraryA(path);
-
-    if (plugin_handle == NULL) {
-        fprintf(stderr,
-                "LoadLibrary failed: %lu\n",
-                GetLastError());
-        return NULL;
-    }
-
-    ISAPlugin *(*get_plugin)(void);
-    get_plugin =
-        (ISAPlugin *(*)(void))GetProcAddress(
-            plugin_handle,
-            "get_plugin");
-
-    if (get_plugin == NULL) {
-        fprintf(stderr,
-                "GetProcAddress failed: %lu\n",
-                GetLastError());
-        FreeLibrary(plugin_handle);
-        plugin_handle = NULL;
-        return NULL;
-    }
-
-    ISAPlugin *plugin = get_plugin();
-    if (plugin == NULL) {
-        fprintf(stderr, "Plugin returned no interface\n");
-        FreeLibrary(plugin_handle);
-        plugin_handle = NULL;
-        return NULL;
-    }
-    if (plugin->info.abi_version != ASMTOOL_PLUGIN_ABI_VERSION) {
-        fprintf(stderr, "Unsupported plugin ABI version: %u\n",
-                plugin->info.abi_version);
-        FreeLibrary(plugin_handle);
-        plugin_handle = NULL;
-        return NULL;
-    }
-    return plugin;
-#else
     plugin_handle = dlopen(path, RTLD_NOW);
 
     if (plugin_handle == NULL) {
@@ -181,13 +122,13 @@ ISAPlugin *load_plugin(const char *path)
         return NULL;
     }
 
-    ISAPlugin *(*get_plugin)(void);
+    union {
+        void *object;
+        ISAPlugin *(*function)(void);
+    } get_plugin;
+    get_plugin.object = dlsym(plugin_handle, "get_plugin");
 
-    get_plugin =
-        dlsym(plugin_handle,
-              "get_plugin");
-
-    if (get_plugin == NULL) {
+    if (get_plugin.object == NULL) {
         fprintf(stderr,
                 "dlsym failed: %s\n",
                 dlerror());
@@ -198,7 +139,7 @@ ISAPlugin *load_plugin(const char *path)
         return NULL;
     }
 
-    ISAPlugin *plugin = get_plugin();
+    ISAPlugin *plugin = get_plugin.function();
     if (plugin == NULL) {
         fprintf(stderr, "Plugin returned no interface\n");
         dlclose(plugin_handle);
@@ -213,24 +154,18 @@ ISAPlugin *load_plugin(const char *path)
         return NULL;
     }
     return plugin;
-#endif
 }
 
 void unload_plugin(void)
 {
     if (plugin_handle != NULL) {
-#ifdef _WIN32
-        FreeLibrary(plugin_handle);
-#else
         dlclose(plugin_handle);
-#endif
         plugin_handle = NULL;
     }
 }
 
 int list_plugins(const char *directory)
 {
-#ifndef _WIN32
     DIR *dir = opendir(directory);
     if (dir == NULL) {
         perror("Could not open plugin directory");
@@ -267,16 +202,10 @@ int list_plugins(const char *directory)
     }
     closedir(dir);
     return result;
-#else
-    (void)directory;
-    fprintf(stderr, "Automatic plugin discovery is not yet implemented on Windows\n");
-    return -1;
-#endif
 }
 
 ISAPlugin *resolve_plugin(const char *name_or_path, const char *directory)
 {
-#ifndef _WIN32
     DIR *dir = opendir(directory);
     if (dir == NULL) {
         return load_plugin(name_or_path);
@@ -309,12 +238,36 @@ ISAPlugin *resolve_plugin(const char *name_or_path, const char *directory)
                 unload_plugin();
                 return NULL;
             }
+            if (plugin != NULL) {
+                if (manifest.address_bits != 0 &&
+                    plugin->info.address_bits != manifest.address_bits) {
+                    fprintf(stderr, "Plugin address width differs from manifest\n");
+                    unload_plugin();
+                    return NULL;
+                }
+                if (manifest.instruction_alignment != 0 &&
+                    plugin->info.instruction_alignment !=
+                        manifest.instruction_alignment) {
+                    fprintf(stderr, "Plugin instruction alignment differs from manifest\n");
+                    unload_plugin();
+                    return NULL;
+                }
+                if (manifest.endianness[0] != '\0' &&
+                    strcmp(plugin->info.endianness, manifest.endianness) != 0) {
+                    fprintf(stderr, "Plugin endianness differs from manifest\n");
+                    unload_plugin();
+                    return NULL;
+                }
+                if (manifest.abi_version != 0 &&
+                    manifest.abi_version != plugin->info.abi_version) {
+                    fprintf(stderr, "Plugin ABI differs from manifest\n");
+                    unload_plugin();
+                    return NULL;
+                }
+            }
             return plugin;
         }
     }
     closedir(dir);
-#else
-    (void)directory;
-#endif
     return load_plugin(name_or_path);
 }

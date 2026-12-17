@@ -129,6 +129,13 @@ static void test_declarative_definition(void)
         failures++;
         return;
     }
+    if (definition.register_count != 16 ||
+        strcmp(definition.registers[14].name, "lr") != 0 ||
+        definition.registers[14].index != 14) {
+        printf("[FAIL] declarative ARMv7-M register file\n");
+        failures++;
+        return;
+    }
 
     FILE *assembly = tmpfile();
     FILE *binary = tmpfile();

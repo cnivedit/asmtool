@@ -35,6 +35,12 @@ static ISAFieldKind parse_field_kind(const char *text)
     if (strcmp(text, "subfield") == 0) {
         return ISA_FIELD_SUBFIELD;
     }
+    if (strcmp(text, "signed_immediate") == 0) {
+        return ISA_FIELD_SIGNED_IMMEDIATE;
+    }
+    if (strncmp(text, "scaled_immediate", 16) == 0) {
+        return ISA_FIELD_SCALED_IMMEDIATE;
+    }
     return ISA_FIELD_FIXED;
 }
 
@@ -96,6 +102,13 @@ static int parse_field(ISAField *field, const char *value)
     field->name[name_length] = '\0';
     field->kind = parse_field_kind(kind_text);
     field->fixed_value = 0;
+    field->scale = 1;
+    field->bias = 0;
+    char *scale_separator = strpbrk(kind_text, ":=");
+    if (field->kind == ISA_FIELD_SCALED_IMMEDIATE &&
+        scale_separator != NULL) {
+        field->scale = (int32_t)parse_number(scale_separator + 1);
+    }
     field->sub_count = 0;
     if (field->kind == ISA_FIELD_SUBFIELD) {
         char *part = range;
@@ -131,6 +144,7 @@ int isa_load_definition(const char *path, ISADefinition *definition)
 
     char line[512];
     ISAInstruction *instruction = NULL;
+    ISARegister *register_entry = NULL;
     while (fgets(line, sizeof(line), file) != NULL) {
         trim(line);
         if (line[0] == '\0' || line[0] == '#') {
@@ -146,6 +160,7 @@ int isa_load_definition(const char *path, ISADefinition *definition)
             *close = '\0';
             char *section = line + 1;
             if (strncmp(section, "instruction ", 12) == 0) {
+                register_entry = NULL;
                 if (definition->instruction_count >= ISA_MAX_INSTRUCTIONS) {
                     fclose(file);
                     return -1;
@@ -158,10 +173,21 @@ int isa_load_definition(const char *path, ISADefinition *definition)
                          "%s", section + 12);
             } else if (strncmp(section, "isa ", 4) == 0) {
                 instruction = NULL;
+                register_entry = NULL;
                 snprintf(definition->name, sizeof(definition->name), "%s",
                          section + 4);
+            } else if (strncmp(section, "register ", 9) == 0) {
+                if (definition->register_count < ISA_MAX_REGISTERS) {
+                    register_entry =
+                        &definition->registers[definition->register_count++];
+                    snprintf(register_entry->name,
+                             sizeof(register_entry->name),
+                             "%s", section + 9);
+                }
+                instruction = NULL;
             } else {
                 instruction = NULL;
+                register_entry = NULL;
             }
             continue;
         }
@@ -176,7 +202,11 @@ int isa_load_definition(const char *path, ISADefinition *definition)
         trim(key);
         trim(value);
 
-        if (instruction == NULL) {
+        if (register_entry != NULL) {
+            if (strcmp(key, "index") == 0) {
+                register_entry->index = (uint32_t)parse_number(value);
+            }
+        } else if (instruction == NULL) {
             if (strcmp(key, "endianness") == 0) {
                 snprintf(definition->endianness,
                          sizeof(definition->endianness), "%s", value);
@@ -208,24 +238,73 @@ int isa_load_definition(const char *path, ISADefinition *definition)
             }
         } else if (strcmp(key, "field") == 0) {
             if (instruction->field_count < ISA_MAX_FIELDS) {
-                parse_field(&instruction->fields[instruction->field_count],
-                            value);
-                instruction->field_count++;
+                ISAField *field =
+                    &instruction->fields[instruction->field_count];
+                memset(field, 0, sizeof(*field));
+                if (parse_field(field, value) == 0) {
+                    instruction->field_count++;
+                }
             }
         }
     }
     fclose(file);
-    return definition->instruction_count > 0 ? 0 : -1;
+    if (definition->instruction_count == 0) {
+        return -1;
+    }
+    if (strcmp(definition->endianness, "little") != 0 &&
+        strcmp(definition->endianness, "big") != 0) {
+        return -1;
+    }
+    if (definition->address_bits == 0 ||
+        definition->instruction_alignment == 0) {
+        return -1;
+    }
+    for (unsigned i = 0; i < definition->instruction_count; i++) {
+        ISAInstruction *instruction = &definition->instructions[i];
+        if (instruction->width != 8 && instruction->width != 16 &&
+            instruction->width != 32 && instruction->width != 64) {
+            return -1;
+        }
+        if ((instruction->match_value & instruction->match_mask) !=
+            instruction->match_value) {
+            return -1;
+        }
+        for (unsigned j = 0; j < instruction->field_count; j++) {
+            ISAField *field = &instruction->fields[j];
+            if (field->kind == ISA_FIELD_SUBFIELD) {
+                for (unsigned k = 0; k < field->sub_count; k++) {
+                    if (field->sub_high[k] >= instruction->width ||
+                        field->sub_low[k] > field->sub_high[k]) {
+                        return -1;
+                    }
+                }
+            } else if (field->high >= instruction->width ||
+                       field->low > field->high) {
+                return -1;
+            }
+        }
+        for (unsigned j = i + 1;
+             j < definition->instruction_count;
+             j++) {
+            ISAInstruction *other = &definition->instructions[j];
+            if (instruction->width == other->width &&
+                instruction->match_mask == other->match_mask &&
+                instruction->match_value == other->match_value) {
+                return -1;
+            }
+        }
+    }
+    return 0;
 }
 
-static int parse_register(const char *text)
+static int parse_register(const ISADefinition *definition,
+                          const char *text)
 {
-    if (text[0] == 'r' && isdigit((unsigned char)text[1])) {
-        return atoi(text + 1);
+    for (unsigned i = 0; i < definition->register_count; i++) {
+        if (strcmp(definition->registers[i].name, text) == 0) {
+            return (int)definition->registers[i].index;
+        }
     }
-    if (strcmp(text, "sp") == 0) return 13;
-    if (strcmp(text, "lr") == 0) return 14;
-    if (strcmp(text, "pc") == 0) return 15;
     return -1;
 }
 
@@ -309,7 +388,8 @@ static char *next_operand(char **cursor)
     return operand;
 }
 
-static int candidate_operands_match(const ISAInstruction *candidate,
+static int candidate_operands_match(const ISADefinition *definition,
+                                    const ISAInstruction *candidate,
                                     char *operand_text)
 {
     char operands[512];
@@ -325,7 +405,7 @@ static int candidate_operands_match(const ISAInstruction *candidate,
             operand++;
         }
         if (field->kind == ISA_FIELD_REGISTER) {
-            if (parse_register(operand) < 0) {
+            if (parse_register(definition, operand) < 0) {
                 return 0;
             }
         } else {
@@ -337,6 +417,12 @@ static int candidate_operands_match(const ISAInstruction *candidate,
                         *operand != '_' && *operand != '.') {
                         return 0;
                     }
+                }
+            } else if (field->kind == ISA_FIELD_SIGNED_IMMEDIATE ||
+                       field->kind == ISA_FIELD_SCALED_IMMEDIATE) {
+                strtol(operand, &end, 0);
+                if (*end != '\0') {
+                    return 0;
                 }
             } else {
                 strtoul(operand, &end, 0);
@@ -399,7 +485,8 @@ int isa_encode(const ISADefinition *definition,
         for (unsigned i = 0; i < definition->instruction_count; i++) {
             if (strcmp(line, definition->instructions[i].mnemonic) == 0 &&
                 definition->instructions[i].field_count == operand_count &&
-                candidate_operands_match(&definition->instructions[i],
+                candidate_operands_match(definition,
+                                         &definition->instructions[i],
                                          operand_text)) {
                 found = &definition->instructions[i];
                 break;
@@ -450,7 +537,8 @@ int isa_encode(const ISADefinition *definition,
         for (unsigned i = 0; i < definition->instruction_count; i++) {
             if (strcmp(line, definition->instructions[i].mnemonic) == 0 &&
                 definition->instructions[i].field_count == operand_count &&
-                candidate_operands_match(&definition->instructions[i],
+                candidate_operands_match(definition,
+                                         &definition->instructions[i],
                                          operand_text)) {
                 found = &definition->instructions[i];
                 break;
@@ -473,7 +561,7 @@ int isa_encode(const ISADefinition *definition,
             }
             uint32_t value;
             if (field->kind == ISA_FIELD_REGISTER) {
-                int register_index = parse_register(operand);
+                int register_index = parse_register(definition, operand);
                 if (register_index < 0) {
                     return -1;
                 }
@@ -496,6 +584,20 @@ int isa_encode(const ISADefinition *definition,
                                     (int64_t)(address + 4);
                     value = (uint32_t)(delta / 2);
                 }
+            } else if (field->kind == ISA_FIELD_SIGNED_IMMEDIATE) {
+                char *end;
+                long signed_value = strtol(operand, &end, 0);
+                if (*end != '\0') return -1;
+                value = (uint32_t)signed_value;
+            } else if (field->kind == ISA_FIELD_SCALED_IMMEDIATE) {
+                char *end;
+                long scaled_value = strtol(operand, &end, 0);
+                if (*end != '\0' ||
+                    field->scale == 0 ||
+                    scaled_value % field->scale != 0) {
+                    return -1;
+                }
+                value = (uint32_t)(scaled_value / field->scale);
             } else {
                 char *end;
                 value = (uint32_t)strtoul(operand, &end, 0);
@@ -507,17 +609,27 @@ int isa_encode(const ISADefinition *definition,
         }
         if (found->width == 32) {
             if (strcmp(definition->endianness, "little") == 0) {
+                uint32_t first_half = encoding & 0xffffu;
+                uint32_t second_half = encoding >> 16;
                 unsigned char bytes[4] = {
-                    (unsigned char)(encoding >> 16),
-                    (unsigned char)(encoding >> 24),
-                    (unsigned char)(encoding >> 0),
-                    (unsigned char)(encoding >> 8)
+                    (unsigned char)first_half,
+                    (unsigned char)(first_half >> 8),
+                    (unsigned char)second_half,
+                    (unsigned char)(second_half >> 8)
                 };
                 if (fwrite(bytes, 1, sizeof(bytes), output) != sizeof(bytes)) {
                     return -1;
                 }
-            } else if (fwrite(&encoding, 4, 1, output) != 1) {
-                return -1;
+            } else {
+                unsigned char bytes[4] = {
+                    (unsigned char)(encoding >> 24),
+                    (unsigned char)(encoding >> 16),
+                    (unsigned char)(encoding >> 8),
+                    (unsigned char)encoding
+                };
+                if (fwrite(bytes, 1, sizeof(bytes), output) != sizeof(bytes)) {
+                    return -1;
+                }
             }
         } else if (strcmp(definition->endianness, "little") == 0) {
             unsigned char bytes[2] = {
@@ -535,7 +647,8 @@ int isa_encode(const ISADefinition *definition,
     return 0;
 }
 
-static int read_encoded_word(FILE *input,
+static int read_encoded_word(const ISADefinition *definition,
+                             FILE *input,
                              uint32_t *instruction,
                              unsigned *width)
 {
@@ -547,28 +660,55 @@ static int read_encoded_word(FILE *input,
         return 0;
     }
 
-    uint32_t first_half = (uint32_t)first[0] |
-                          ((uint32_t)first[1] << 8);
-    unsigned candidate_width = 16;
-    if ((first_half & 0xf800) == 0xf800 ||
-        (first_half & 0xf800) == 0xe800) {
-        candidate_width = 32;
+    uint32_t first_half;
+    if (strcmp(definition->endianness, "little") == 0) {
+        first_half = (uint32_t)first[0] |
+                     ((uint32_t)first[1] << 8);
+    } else {
+        first_half = ((uint32_t)first[0] << 8) |
+                     (uint32_t)first[1];
+    }
+    for (unsigned i = 0; i < definition->instruction_count; i++) {
+        const ISAInstruction *candidate = &definition->instructions[i];
+        if (candidate->width == 16 &&
+            (first_half & candidate->match_mask) == candidate->match_value) {
+            *instruction = first_half;
+            *width = 16;
+            return 1;
+        }
     }
 
-    if (candidate_width == 32) {
+    for (unsigned i = 0; i < definition->instruction_count; i++) {
+        const ISAInstruction *candidate = &definition->instructions[i];
+        if (candidate->width != 32) {
+            continue;
+        }
         unsigned char second[2];
         if (fread(second, 1, 2, input) != 2) {
             if (ferror(input)) return -1;
             return -2;
         }
-        uint32_t second_half = (uint32_t)second[0] |
-                               ((uint32_t)second[1] << 8);
-        *instruction = (first_half << 16) | second_half;
-    } else {
-        *instruction = first_half;
+        uint32_t second_half;
+        if (strcmp(definition->endianness, "little") == 0) {
+            second_half = (uint32_t)second[0] |
+                          ((uint32_t)second[1] << 8);
+        } else {
+            second_half = ((uint32_t)second[0] << 8) |
+                          (uint32_t)second[1];
+        }
+        uint32_t combined = strcmp(definition->endianness, "little") == 0
+            ? (first_half << 16) | second_half
+            : (first_half << 16) | second_half;
+        if ((combined & candidate->match_mask) == candidate->match_value) {
+            *instruction = combined;
+            *width = 32;
+            return 1;
+        }
+        if (fseek(input, -2, SEEK_CUR) != 0) {
+            return -1;
+        }
     }
-    *width = candidate_width;
-    return 1;
+    return -2;
 }
 
 int isa_decode(const ISADefinition *definition,
@@ -578,7 +718,7 @@ int isa_decode(const ISADefinition *definition,
     while (!feof(input)) {
         uint32_t instruction;
         unsigned width;
-        int status = read_encoded_word(input,
+        int status = read_encoded_word(definition, input,
                                        &instruction, &width);
         if (status == 0) {
             break;
@@ -616,11 +756,30 @@ int isa_decode(const ISADefinition *definition,
                 fputs(", ", output);
             }
             if (field->kind == ISA_FIELD_REGISTER) {
-                static const char *register_names[] = {
-                    "r0","r1","r2","r3","r4","r5","r6","r7",
-                    "r8","r9","r10","r11","r12","sp","lr","pc"
-                };
-                fprintf(output, "%s", register_names[value & 15]);
+                const char *register_name = NULL;
+                for (unsigned r = 0; r < definition->register_count; r++) {
+                    if (definition->registers[r].index == value) {
+                        register_name = definition->registers[r].name;
+                        break;
+                    }
+                }
+                if (register_name == NULL) {
+                    fprintf(output, "r%u", value);
+                } else {
+                    fprintf(output, "%s", register_name);
+                }
+            } else if (field->kind == ISA_FIELD_SIGNED_IMMEDIATE) {
+                unsigned width = field->high - field->low + 1;
+                if (width < 32 && (value & (1u << (width - 1)))) {
+                    int32_t signed_value =
+                        (int32_t)(value | ~((1u << width) - 1u));
+                    fprintf(output, "#%d", signed_value);
+                } else {
+                    fprintf(output, "#%u", value);
+                }
+            } else if (field->kind == ISA_FIELD_SCALED_IMMEDIATE) {
+                fprintf(output, "#%d", (int32_t)(value * field->scale +
+                                                  field->bias));
             } else {
                 fprintf(output, "#0x%x", value);
             }
