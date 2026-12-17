@@ -1,0 +1,262 @@
+[isa ARMv7-M]
+endianness=little
+address_bits=32
+instruction_alignment=2
+
+[register r0]
+index=0
+[register r1]
+index=1
+[register r2]
+index=2
+[register r3]
+index=3
+[register r4]
+index=4
+[register r5]
+index=5
+[register r6]
+index=6
+[register r7]
+index=7
+[register r8]
+index=8
+[register r9]
+index=9
+[register r10]
+index=10
+[register r11]
+index=11
+[register r12]
+index=12
+[register sp]
+index=13
+[register lr]
+index=14
+[register pc]
+index=15
+
+[instruction movs]
+mnemonic=movs
+class=DP_PLAIN_BINARY_IMM
+width=16
+syntax=movs $rd, #$imm
+match=0xf800/0x2000
+field=rd,10:8,register
+field=imm,7:0,immediate
+
+[instruction adds]
+mnemonic=adds
+class=DP_PLAIN_BINARY_IMM
+width=16
+syntax=adds $rd, #$imm
+match=0xf800/0x3000
+field=rd,10:8,register
+field=imm,7:0,immediate
+
+[instruction subs]
+mnemonic=subs
+class=DP_PLAIN_BINARY_IMM
+width=16
+syntax=subs $rd, #$imm
+match=0xf800/0x3800
+field=rd,10:8,register
+field=imm,7:0,immediate
+
+[instruction cmp]
+mnemonic=cmp
+class=DP_PLAIN_BINARY_IMM
+width=16
+syntax=cmp $rd, #$imm
+match=0xf800/0x2800
+field=rd,10:8,register
+field=imm,7:0,immediate
+
+[instruction bx]
+mnemonic=bx
+class=BRANCH_MISC_CTRL
+width=16
+syntax=bx $rm
+match=0xff87/0x4700
+field=rm,6:3,register
+
+[instruction nop]
+mnemonic=nop
+class=BRANCH_MISC_CTRL
+width=16
+syntax=nop
+match=0xffff/0xbf00
+
+[instruction bkpt]
+mnemonic=bkpt
+class=BRANCH_MISC_CTRL
+width=16
+syntax=bkpt #$imm
+match=0xff00/0xbe00
+field=imm,7:0,immediate
+
+[instruction push]
+mnemonic=push
+class=BRANCH_MISC_CTRL
+width=16
+syntax=push
+match=0xfe00/0xb400
+
+[instruction pop]
+mnemonic=pop
+class=BRANCH_MISC_CTRL
+width=16
+syntax=pop
+match=0xfe00/0xbc00
+
+[instruction adds-reg]
+mnemonic=adds
+class=DP_REGISTER
+width=16
+syntax=adds $rd, $rn, $rm
+match=0xfe00/0x1800
+field=rd,2:0,register
+field=rn,5:3,register
+field=rm,8:6,register
+
+[instruction subs-reg]
+mnemonic=subs
+class=DP_REGISTER
+width=16
+syntax=subs $rd, $rn, $rm
+match=0xfe00/0x1a00
+field=rd,2:0,register
+field=rn,5:3,register
+field=rm,8:6,register
+
+[instruction cmp-reg]
+mnemonic=cmp
+class=DP_REGISTER
+width=16
+syntax=cmp $rn, $rm
+match=0xffc0/0x4280
+field=rn,2:0,register
+field=rm,5:3,register
+
+[instruction ands]
+mnemonic=ands
+class=DP_REGISTER
+width=16
+syntax=ands $rd, $rm
+match=0xffc0/0x4000
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction eors]
+mnemonic=eors
+class=DP_REGISTER
+width=16
+syntax=eors $rd, $rm
+match=0xffc0/0x4040
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction lsls]
+mnemonic=lsls
+class=DP_REGISTER
+width=16
+syntax=lsls $rd, $rm
+match=0xffc0/0x4080
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction lsrs]
+mnemonic=lsrs
+class=DP_REGISTER
+width=16
+syntax=lsrs $rd, $rm
+match=0xffc0/0x40c0
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction asrs]
+mnemonic=asrs
+class=DP_REGISTER
+width=16
+syntax=asrs $rd, $rm
+match=0xffc0/0x4100
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction adcs]
+mnemonic=adcs
+class=DP_REGISTER
+width=16
+syntax=adcs $rd, $rm
+match=0xffc0/0x4140
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction sbcs]
+mnemonic=sbcs
+class=DP_REGISTER
+width=16
+syntax=sbcs $rd, $rm
+match=0xffc0/0x4180
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction rors]
+mnemonic=rors
+class=DP_REGISTER
+width=16
+syntax=rors $rd, $rm
+match=0xffc0/0x41c0
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction orrs]
+mnemonic=orrs
+class=DP_REGISTER
+width=16
+syntax=orrs $rd, $rm
+match=0xffc0/0x4300
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction bics]
+mnemonic=bics
+class=DP_REGISTER
+width=16
+syntax=bics $rd, $rm
+match=0xffc0/0x4380
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction mvns]
+mnemonic=mvns
+class=DP_REGISTER
+width=16
+syntax=mvns $rd, $rm
+match=0xffc0/0x43c0
+field=rd,2:0,register
+field=rm,5:3,register
+
+[instruction b]
+mnemonic=b
+class=BRANCH_MISC_CTRL
+width=16
+syntax=b $offset
+match=0xf800/0xe000
+field=offset,10:0,pc_relative
+
+[instruction beq]
+mnemonic=beq
+class=BRANCH_MISC_CTRL
+width=16
+syntax=beq $offset
+match=0xff00/0xd000
+field=offset,7:0,pc_relative
+
+[instruction bne]
+mnemonic=bne
+class=BRANCH_MISC_CTRL
+width=16
+syntax=bne $offset
+match=0xff00/0xd100
+field=offset,7:0,pc_relative

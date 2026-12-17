@@ -1,0 +1,10 @@
+name=armv7m
+architecture=ARMv7-M Cortex-M3
+description=Dependency-free declarative Thumb prototype
+library=armv7m.so
+abi_version=1
+assembly_syntax=asmtool instruction definition syntax
+binary_format=raw little-endian Thumb bytes
+endianness=little
+address_bits=32
+instruction_alignment=2

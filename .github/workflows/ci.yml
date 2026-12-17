@@ -1,0 +1,32 @@
+name: build-and-test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make
+      - name: Unit and integration tests
+        run: make test
+      - name: Example round trip
+        run: make run
+      - name: CLI smoke tests
+        run: |
+          ./build/asmtool --help
+          ./build/asmtool --version
+          ./build/asmtool --list-plugins build/plugins
+          printf 'add r1, r2, r3\n' | ./build/asmtool --plugin example32 encode - /tmp/example32.bin
+          ./build/asmtool --plugin example32 decode /tmp/example32.bin /tmp/example32.s
+          grep -q 'add r1, r2, r3' /tmp/example32.s
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sanitizer tests
+        run: make sanitize
