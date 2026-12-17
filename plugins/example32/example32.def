@@ -1,0 +1,30 @@
+[isa Example32]
+endianness=little
+address_bits=32
+instruction_alignment=4
+
+[register r0]
+index=0
+[register r1]
+index=1
+[register r2]
+index=2
+[register r3]
+index=3
+
+[instruction nop]
+mnemonic=nop
+class=SYSTEM
+width=32
+syntax=nop
+match=0xffffffff/0x00000000
+
+[instruction add]
+mnemonic=add
+class=ALU_REG
+width=32
+syntax=add $rd, $rn, $rm
+match=0xfc000000/0x80000000
+field=rd,25:21,register
+field=rn,20:16,register
+field=rm,15:11,register

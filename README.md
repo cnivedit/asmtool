@@ -156,6 +156,38 @@ standard library and the shared definition engine. Instructions not listed in
 the definition file are rejected, which makes the prototype cover the same
 interface as a custom architecture definition.
 
+## Current Prototype Limitations
+
+`asmtool` is currently an educational prototype and is not yet a drop-in
+replacement for a production assembler or disassembler. In particular:
+
+* The ARMv7-M backend supports only the instructions listed in its definition
+  file; it is not a complete ARMv7-M or Thumb-2 implementation.
+* Assembly input is line-oriented. The current syntax supports one instruction
+  per line, comma-separated operands, and basic local labels, but does not
+  provide a complete assembler grammar.
+* Directives, sections, data emission, macros, conditional assembly, and
+  include files are not supported.
+* Labels are resolved within one input stream. External symbols, separate
+  compilation, object files, and linker relocation records are not supported.
+* PC-relative branches have prototype range and alignment checks, but there is
+  no general relocation model for unresolved symbols.
+* Some operand forms are intentionally simplified or unavailable, including
+  register lists, aliases, architectural constraints, and many variable-width
+  instructions.
+* Disassembly starts at address zero and emits one instruction per line. It
+  does not recover symbols, sections, source mappings, or data regions.
+* The declarative definition format uses fixed-size in-memory limits and is
+  still a prototype format rather than a versioned public specification.
+* Plugin loading uses a small ABI with encode/decode stream callbacks. Plugin
+  lifecycle hooks, capability negotiation, thread-safety guarantees, and ABI
+  compatibility shims are not yet provided.
+* Diagnostics are functional but not yet comparable to mature toolchains in
+  source locations, recovery, and error detail.
+
+The project is therefore best suited for experimenting with instruction
+encoding, decoding, declarative ISA descriptions, and runtime plugin design.
+
 ## Building
 
 Build the executable and plugin:
@@ -230,3 +262,7 @@ This project serves as an exploration of:
 * [ ] Complete instruction metadata and label/relocation support
 * [ ] Interactive command-line interface
 * [x] Binary file disassembly support
+* [x] Stdin/stdout streaming and CLI version/help output
+* [x] Sanitizer and CI test targets
+* [x] Second reference architecture plugin
+* [x] Basic PC-relative range validation

@@ -73,6 +73,23 @@ static uint32_t field_mask(unsigned high, unsigned low)
     return (uint32_t)(mask << low);
 }
 
+static int field_value_fits(const ISAField *field, int64_t value)
+{
+    unsigned width = field->high - field->low + 1;
+    if (width >= 32) {
+        return field->kind == ISA_FIELD_SIGNED_IMMEDIATE
+            ? value >= INT32_MIN && value <= INT32_MAX
+            : value >= 0;
+    }
+    if (field->kind == ISA_FIELD_SIGNED_IMMEDIATE ||
+        field->kind == ISA_FIELD_PC_RELATIVE) {
+        int64_t minimum = -(INT64_C(1) << (width - 1));
+        int64_t maximum = (INT64_C(1) << (width - 1)) - 1;
+        return value >= minimum && value <= maximum;
+    }
+    return value >= 0 && (uint64_t)value < (UINT64_C(1) << width);
+}
+
 static int parse_field(ISAField *field, const char *value)
 {
     char copy[128];
@@ -456,6 +473,15 @@ int isa_encode(const ISADefinition *definition,
         if (colon != NULL) {
             *colon = '\0';
             trim(line);
+            if (line[0] == '\0' || label_count >= 128) {
+                return -1;
+            }
+            for (unsigned label = 0; label < label_count; label++) {
+                if (strcmp(label_names[label], line) == 0) {
+                    if (fseek(input, 0, SEEK_SET) != 0) return -1;
+                    return -2;
+                }
+            }
             if (label_count < 128) {
                 size_t label_length = strlen(line);
                 if (label_length >= ISA_MAX_NAME) {
@@ -582,12 +608,17 @@ int isa_encode(const ISADefinition *definition,
                     }
                     int64_t delta = (int64_t)target_address -
                                     (int64_t)(address + 4);
+                    if (delta % 2 != 0 ||
+                        !field_value_fits(field, delta / 2)) {
+                        return -1;
+                    }
                     value = (uint32_t)(delta / 2);
                 }
             } else if (field->kind == ISA_FIELD_SIGNED_IMMEDIATE) {
                 char *end;
                 long signed_value = strtol(operand, &end, 0);
                 if (*end != '\0') return -1;
+                if (!field_value_fits(field, signed_value)) return -1;
                 value = (uint32_t)signed_value;
             } else if (field->kind == ISA_FIELD_SCALED_IMMEDIATE) {
                 char *end;
@@ -597,13 +628,18 @@ int isa_encode(const ISADefinition *definition,
                     scaled_value % field->scale != 0) {
                     return -1;
                 }
+                if (!field_value_fits(field, scaled_value / field->scale)) {
+                    return -1;
+                }
                 value = (uint32_t)(scaled_value / field->scale);
             } else {
                 char *end;
-                value = (uint32_t)strtoul(operand, &end, 0);
+                unsigned long parsed = strtoul(operand, &end, 0);
                 if (*end != '\0') {
                     return -1;
                 }
+                if (!field_value_fits(field, (int64_t)parsed)) return -1;
+                value = (uint32_t)parsed;
             }
             insert_field(&encoding, field, value);
         }
@@ -697,7 +733,7 @@ static int read_encoded_word(const ISADefinition *definition,
                           (uint32_t)second[1];
         }
         uint32_t combined = strcmp(definition->endianness, "little") == 0
-            ? (first_half << 16) | second_half
+            ? (second_half << 16) | first_half
             : (first_half << 16) | second_half;
         if ((combined & candidate->match_mask) == candidate->match_value) {
             *instruction = combined;

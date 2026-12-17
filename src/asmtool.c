@@ -1,13 +1,42 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "plugin.h"
 #include "plugin_loader.h"
 
+#define ASMTOOL_VERSION "0.1.0"
+
+static void print_help(const char *program)
+{
+    printf("Usage:\n");
+    printf("  %s <plugin.so|plugin-name> <encode|decode> <input> <output>\n", program);
+    printf("  %s --plugin <name|path> <encode|decode> <input> <output>\n", program);
+    printf("  %s --list-plugins [directory]\n", program);
+    printf("  %s --help\n", program);
+    printf("  %s --version\n", program);
+    printf("\nInput and output may be '-' to use stdin or stdout.\n");
+    printf("ASMTOOL_PLUGIN_DIR overrides the default plugin directory.\n");
+}
+
+static const char *plugin_directory(void)
+{
+    const char *directory = getenv("ASMTOOL_PLUGIN_DIR");
+    return directory != NULL && *directory != '\0' ? directory : "build/plugins";
+}
+
 int main(int argc, char *argv[])
 {
+    if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        print_help(argv[0]);
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        printf("asmtool %s\n", ASMTOOL_VERSION);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "--list-plugins") == 0) {
-        return list_plugins("build/plugins") == 0 ? 0 : 1;
+        return list_plugins(plugin_directory()) == 0 ? 0 : 1;
     }
     if (argc == 3 && strcmp(argv[1], "--list-plugins") == 0) {
         return list_plugins(argv[2]) == 0 ? 0 : 1;
@@ -38,12 +67,12 @@ int main(int argc, char *argv[])
     }
 
     int encode_mode = strcmp(argv[2], "encode") == 0;
-    if (strcmp(argv[3], argv[4]) == 0) {
+    if (strcmp(argv[3], argv[4]) == 0 && strcmp(argv[3], "-") != 0) {
         fprintf(stderr, "Input and output paths must be different\n");
         return 1;
     }
 
-    ISAPlugin *plugin = resolve_plugin(argv[1], "build/plugins");
+    ISAPlugin *plugin = resolve_plugin(argv[1], plugin_directory());
     if (plugin == NULL) {
         return 1;
     }
@@ -54,17 +83,23 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    FILE *input = fopen(argv[3], encode_mode ? "r" : "rb");
+    FILE *input = strcmp(argv[3], "-") == 0
+        ? (encode_mode ? stdin : stdin)
+        : fopen(argv[3], encode_mode ? "r" : "rb");
     if (input == NULL) {
         perror("Could not open input file");
         unload_plugin();
         return 1;
     }
 
-    FILE *output = fopen(argv[4], encode_mode ? "wb" : "w");
+    FILE *output = strcmp(argv[4], "-") == 0
+        ? (encode_mode ? stdout : stdout)
+        : fopen(argv[4], encode_mode ? "wb" : "w");
     if (output == NULL) {
         perror("Could not open output file");
-        fclose(input);
+        if (input != stdin) {
+            fclose(input);
+        }
         unload_plugin();
         return 1;
     }
@@ -72,11 +107,11 @@ int main(int argc, char *argv[])
     int result = encode_mode
         ? plugin->encode(input, output)
         : plugin->decode(input, output);
-    if (fclose(input) != 0 && result == 0) {
+    if (input != stdin && fclose(input) != 0 && result == 0) {
         perror("Error closing input file");
         result = 1;
     }
-    if (fclose(output) != 0 && result == 0) {
+    if (output != stdout && fclose(output) != 0 && result == 0) {
         perror("Error closing output file");
         result = 1;
     }
